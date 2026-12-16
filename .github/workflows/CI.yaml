@@ -1,5 +1,4 @@
-
-name: My CI Workflow
+name: Docker CI - Build and Push to ECR
 
 on:
   push:
@@ -7,12 +6,42 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-2
+  ECR_REPOSITORY: pixel
+
 jobs:
-  build:
+  build-and-push:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout code
+      - name: Checkout source code
         uses: actions/checkout@v4
 
-      - name: Test workflow
-        run: echo "My first GitHub Actions workflow is running"
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::674113923535:role/GitHubActionsCICDRole
+          aws-region: $<escape>{{ env.AWS_REGION }}</escape>
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build Docker image
+        env:
+          ECR_REGISTRY: $<escape>{{ steps.login-ecr.outputs.registry }}</escape>
+          IMAGE_TAG: $<escape>{{ github.sha }}</escape>
+        run: |
+          docker build -t "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" .
+
+      - name: Push Docker image to ECR
+        env:
+          ECR_REGISTRY: $<escape>{{ steps.login-ecr.outputs.registry }}</escape>
+          IMAGE_TAG: $<escape>{{ github.sha }}</escape>
+        run: |
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
